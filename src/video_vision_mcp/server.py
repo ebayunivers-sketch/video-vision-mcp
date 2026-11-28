@@ -1,4 +1,4 @@
-import os
+
 """video-vision-mcp — FastMCP server exposing video analysis tools to Claude.
 
 Backend selection is automatic (see config.select_backend): Gemini > OpenAI >
@@ -6,7 +6,7 @@ Groq > local whisper.cpp, based on which keys are present in the .env.
 """
 
 from __future__ import annotations
-
+import os
 from datetime import datetime, timezone
 
 from mcp.server.fastmcp import FastMCP
@@ -132,9 +132,18 @@ def list_recent_analyses() -> str:
     return "\n".join(lines)
 
 
+
 def main() -> None:
-    """Console-script entry point: run the MCP server over stdio."""
-    mcp.run()
+    """Run locally with stdio or remotely with Streamable HTTP."""
+    transport = os.getenv("MCP_TRANSPORT", "stdio")
+
+    if transport == "http":
+        mcp.settings.host = "0.0.0.0"
+        mcp.settings.port = int(os.getenv("PORT", "8000"))
+        mcp.run(transport="streamable-http")
+    else:
+        mcp.run()
+
 
 
 if __name__ == "__main__":
