@@ -128,6 +128,14 @@ Cached analyses and downloaded videos older than `VIDEO_MCP_CACHE_TTL_HOURS`
 (default **24**) are pruned on startup and skipped on read; set `0` to keep them
 forever. Whisper models are never pruned (expensive to re-download).
 
+## URL downloads
+
+Plain HTTP URLs are downloaded with httpx, which identifies itself as
+`python-httpx/<version>`. Some sites reject that with `403 Forbidden`. Set
+`VIDEO_MCP_USER_AGENT` to send a different `User-Agent` header; leave it unset to
+keep the default. It does not affect yt-dlp sites (YouTube, Vimeo, Loom, ...),
+which use yt-dlp's own headers. Only use a value the target site permits.
+
 ## Using it with an integration (e.g. Jira, Slack)
 
 This server is deliberately standalone — it never talks to Jira, Slack, or any
