@@ -75,3 +75,75 @@ def test_available_backends(monkeypatch, tmp_path):
     for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY", "VIDEO_MCP_ENV"):
         monkeypatch.delenv(var, raising=False)
     assert Config.load().available_backends() == ["tier1-local"]
+
+
+# --- VIDEO_MCP_USER_AGENT -------------------------------------------------
+
+def _capture_http(monkeypatch):
+    """Route url_loader's httpx.stream through a real httpx.Client on a mock
+    transport, recording the request httpx actually builds (no network)."""
+    import contextlib
+
+    import httpx
+
+    from video_vision_mcp.sources import url_loader
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"video-bytes")
+
+    @contextlib.contextmanager
+    def fake_stream(method, url, **kwargs):
+        timeout = kwargs.pop("timeout", None)
+        with httpx.Client(transport=httpx.MockTransport(handler), timeout=timeout) as client:
+            with client.stream(method, url, **kwargs) as resp:
+                yield resp
+
+    monkeypatch.setattr(url_loader.httpx, "stream", fake_stream)
+    monkeypatch.setattr(url_loader, "_assert_public_http", lambda url: None)
+    return seen
+
+
+def test_user_agent_config(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VIDEO_MCP_ENV", raising=False)
+    monkeypatch.delenv("VIDEO_MCP_USER_AGENT", raising=False)
+    assert Config.load().user_agent is None
+    monkeypatch.setenv("VIDEO_MCP_USER_AGENT", "   ")
+    assert Config.load().user_agent is None  # blank counts as unset
+    monkeypatch.setenv("VIDEO_MCP_USER_AGENT", "  my-tool/1.0  ")
+    assert Config.load().user_agent == "my-tool/1.0"
+
+
+def test_http_download_default_user_agent(monkeypatch, tmp_path):
+    import httpx
+
+    from video_vision_mcp.sources import url_loader
+
+    seen = _capture_http(monkeypatch)
+    path = url_loader.download("https://example.com/v.mp4", tmp_path)
+    assert path.read_bytes() == b"video-bytes"
+    assert seen[0].headers["user-agent"] == f"python-httpx/{httpx.__version__}"
+
+
+def test_http_download_configured_user_agent(monkeypatch, tmp_path):
+    from video_vision_mcp.sources import url_loader
+
+    seen = _capture_http(monkeypatch)
+    url_loader.download("https://example.com/v.mp4", tmp_path, user_agent="my-tool/1.0")
+    assert seen[0].headers["user-agent"] == "my-tool/1.0"
+    assert len(seen[0].headers.get_list("user-agent")) == 1
+
+
+def test_resolver_passes_configured_user_agent(monkeypatch, tmp_path):
+    from video_vision_mcp.sources import resolver
+
+    seen = _capture_http(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("VIDEO_MCP_ENV", raising=False)
+    monkeypatch.setenv("VIDEO_MCP_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("VIDEO_MCP_USER_AGENT", "my-tool/1.0")
+    resolver.resolve(Config.load(), url="https://example.com/v.mp4")
+    assert seen[0].headers["user-agent"] == "my-tool/1.0"

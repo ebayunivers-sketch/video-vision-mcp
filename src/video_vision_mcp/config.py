@@ -69,6 +69,9 @@ class Config:
     cache_dir: Path
     cache_ttl_hours: float
 
+    # HTTP downloads: User-Agent header to send. None = the HTTP client's default.
+    user_agent: str | None = None
+
     @classmethod
     def load(cls) -> "Config":
         _load_env()
@@ -89,6 +92,8 @@ class Config:
             if cache_dir
             else Path.home() / ".cache" / "video-vision-mcp",
             cache_ttl_hours=_float(os.environ.get("VIDEO_MCP_CACHE_TTL_HOURS"), 24.0),
+            # Empty / whitespace-only counts as unset.
+            user_agent=(os.environ.get("VIDEO_MCP_USER_AGENT") or "").strip() or None,
         )
 
     def select_backend(self) -> str:

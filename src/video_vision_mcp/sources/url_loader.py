@@ -67,10 +67,12 @@ def _download_yt_dlp(url: str, dest_dir: Path) -> Path:
     raise UrlError(f"yt-dlp did not produce an output file for: {url}")
 
 
-def _download_http(url: str, dest_dir: Path) -> Path:
+def _download_http(url: str, dest_dir: Path, user_agent: str | None = None) -> Path:
     name = Path(urlparse(url).path).name or "download.bin"
     dest = dest_dir / name
-    with httpx.stream("GET", url, follow_redirects=True, timeout=120) as resp:
+    # Only override when configured; otherwise httpx sends its own default UA.
+    headers = {"User-Agent": user_agent} if user_agent else None
+    with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as resp:
         resp.raise_for_status()
         with open(dest, "wb") as fh:
             for chunk in resp.iter_bytes(1 << 16):
@@ -78,10 +80,15 @@ def _download_http(url: str, dest_dir: Path) -> Path:
     return dest
 
 
-def download(url: str, cache_dir: Path) -> Path:
+def download(url: str, cache_dir: Path, user_agent: str | None = None) -> Path:
+    """Download `url` into the cache.
+
+    `user_agent` (from VIDEO_MCP_USER_AGENT) applies to plain HTTP downloads only;
+    yt-dlp sites keep yt-dlp's own per-site headers.
+    """
     dest_dir = cache_dir / "downloads"
     dest_dir.mkdir(parents=True, exist_ok=True)
     if _needs_yt_dlp(url):
         return _download_yt_dlp(url, dest_dir)
     _assert_public_http(url)
-    return _download_http(url, dest_dir)
+    return _download_http(url, dest_dir, user_agent=user_agent)

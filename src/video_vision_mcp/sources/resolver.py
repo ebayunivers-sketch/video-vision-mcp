@@ -36,5 +36,5 @@ def resolve(
             raise SourceError(f"file_path does not exist: {p}")
         return ResolvedSource(path=p, label=f"file:{p.name}")
 
-    p = url_loader.download(url, cfg.cache_dir)
+    p = url_loader.download(url, cfg.cache_dir, user_agent=cfg.user_agent)
     return ResolvedSource(path=p, label=f"url:{url}")
