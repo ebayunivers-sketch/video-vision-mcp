@@ -31,12 +31,18 @@ def parse_timestamp(value: str | float | int) -> float:
     return float(text)
 
 
-def _dispatch(backend: str, path: Path, source: str, cfg: Config, frame_interval: float | None) -> AnalysisResult:
+def _dispatch(
+    backend: str, path: Path, source: str, cfg: Config, frame_interval: float | None, include_frames: bool
+) -> AnalysisResult:
     if backend == "tier3-gemini":
         return tier3_gemini.analyze(path, source, cfg)  # native — no local frame sampling
     if backend in ("tier2-openai", "tier2-groq"):
-        return tier2_cloud_asr.analyze(path, source, cfg, backend, frame_interval)
-    return tier1_local.analyze(path, source, cfg, frame_interval)
+        return tier2_cloud_asr.analyze(path, source, cfg, backend, frame_interval, include_frames)
+    return tier1_local.analyze(path, source, cfg, frame_interval, include_frames)
+
+
+# Cache variant for tier 1/2 results computed without frames.
+TRANSCRIPT_VARIANT = "transcript"
 
 
 def analyze(
@@ -47,7 +53,15 @@ def analyze(
     url: str | None = None,
     frame_interval: float | None = None,
     force_refresh: bool = False,
+    transcript_only: bool = False,
 ) -> AnalysisResult:
+    """Run (or load from cache) an analysis.
+
+    transcript_only=True skips local frame extraction (tier 1/2). Its result is
+    cached under its own variant so it never satisfies a later frame request,
+    but it may be served from an existing default-interval full analysis, which
+    already contains the transcript.
+    """
     resolved = resolver.resolve(cfg, file_path, url)
     backend = cfg.select_backend()
     digest = file_hash(resolved.path)
@@ -55,16 +69,23 @@ def analyze(
     # Frame interval changes the sampled frames, so it must be part of the cache
     # key (tier 3 has no local frames, so its cache is interval-independent).
     effective = frame_interval if frame_interval and frame_interval > 0 else cfg.frame_interval_sec
-    variant = "" if backend == "tier3-gemini" else f"i{effective:g}"
+    if backend == "tier3-gemini":
+        lookup = [""]
+    elif transcript_only:
+        lookup = [TRANSCRIPT_VARIANT, f"i{cfg.frame_interval_sec:g}"]
+    else:
+        lookup = [f"i{effective:g}"]
+    variant = lookup[0]
 
     if not force_refresh:
-        cached = cache.load(digest, backend, variant)
-        if cached is not None:
-            cached.notes.append("served from cache")
-            return cached
+        for candidate in lookup:
+            cached = cache.load(digest, backend, candidate)
+            if cached is not None:
+                cached.notes.append("served from cache")
+                return cached
 
     warning = privacy.warn_once(backend)
-    result = _dispatch(backend, resolved.path, resolved.label, cfg, frame_interval)
+    result = _dispatch(backend, resolved.path, resolved.label, cfg, frame_interval, not transcript_only)
     if warning:
         result.notes.insert(0, warning)
     cache.save(digest, result, variant)
