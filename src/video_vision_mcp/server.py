@@ -42,7 +42,11 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool()
+# structured_output=False: with a `list[TextContent | ImageContent]` annotation,
+# FastMCP would otherwise infer an output schema and ALSO emit the whole list as
+# structuredContent ({"result": [...]}), duplicating every frame's base64 data
+# as JSON text and roughly doubling the response size.
+@mcp.tool(structured_output=False)
 def analyze_video(
     file_path: str | None = None,
     url: str | None = None,
@@ -91,7 +95,7 @@ def get_video_transcript_only(
     return f"{result.metadata_block()}\n\n{result.transcript_block()}"
 
 
-@mcp.tool()
+@mcp.tool(structured_output=False)  # see analyze_video: avoids duplicate base64 frames
 def extract_frames_at(
     timestamps: list[str],
     file_path: str | None = None,
