@@ -114,6 +114,31 @@ def test_to_mcp_content_layout():
     assert types[-1] == "text"         # transcript last
 
 
+def test_frame_tools_return_images_once():
+    """Frame-returning tools must not also emit structuredContent.
+
+    An inferred output schema makes FastMCP serialize the content list a second
+    time as JSON, duplicating every frame's base64 data.
+    """
+    import asyncio
+
+    from mcp.types import ImageContent, TextContent
+
+    from video_vision_mcp import server
+
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    for name in ("analyze_video", "extract_frames_at"):
+        assert tools[name].outputSchema is None, name
+
+    result = AnalysisResult(source="s", backend="tier1-local", duration=2, width=10, height=10, has_audio=True)
+    result.frames = [Frame(0.0, b"x"), Frame(1.0, b"y")]
+    tool = server.mcp._tool_manager.get_tool("analyze_video")
+    converted = tool.fn_metadata.convert_result(result.to_mcp_content())
+    assert not isinstance(converted, tuple)  # tuple = (content, structuredContent)
+    assert sum(isinstance(c, ImageContent) for c in converted) == 2
+    assert not any(isinstance(c, TextContent) and "eA==" in c.text for c in converted)  # b64 of b"x"
+
+
 def test_to_mcp_content_gemini_has_no_frames_block():
     result = AnalysisResult(source="s", backend="tier3-gemini")
     result.gemini_summary = "## Summary\nstuff at 00:12"
