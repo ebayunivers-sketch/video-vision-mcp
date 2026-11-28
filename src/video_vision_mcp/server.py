@@ -76,7 +76,9 @@ def analyze_video(
     return result.to_mcp_content(include_frames=True)
 
 
-@mcp.tool()
+# structured_output=False: a `str` return would otherwise be echoed a second time
+# as structuredContent ({"result": "..."}).
+@mcp.tool(structured_output=False)
 def get_video_transcript_only(
     file_path: str | None = None,
     url: str | None = None,
@@ -89,10 +91,12 @@ def get_video_transcript_only(
     """
     result = pipeline.analyze(
         cfg, cache, file_path=file_path, url=url, force_refresh=force_refresh,
+        transcript_only=True,
     )
+    header = result.metadata_block(include_frames=False)
     if result.gemini_summary is not None:
-        return f"{result.metadata_block()}\n\n## Gemini analysis\n{result.gemini_summary}"
-    return f"{result.metadata_block()}\n\n{result.transcript_block()}"
+        return f"{header}\n\n## Gemini analysis\n{result.gemini_summary}"
+    return f"{header}\n\n{result.transcript_block()}"
 
 
 @mcp.tool(structured_output=False)  # see analyze_video: avoids duplicate base64 frames

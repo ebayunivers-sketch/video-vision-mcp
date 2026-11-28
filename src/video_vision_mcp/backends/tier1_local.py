@@ -77,7 +77,13 @@ def transcribe(wav: Path, cfg: Config) -> list[TranscriptSegment]:
     return [s for s in segments if not _is_silence(s.text)]
 
 
-def analyze(path: Path, source: str, cfg: Config, frame_interval: float | None = None) -> AnalysisResult:
+def analyze(
+    path: Path,
+    source: str,
+    cfg: Config,
+    frame_interval: float | None = None,
+    include_frames: bool = True,
+) -> AnalysisResult:
     interval = frame_interval if frame_interval and frame_interval > 0 else cfg.frame_interval_sec
     meta = ffmpeg_tools.probe(path)
     result = AnalysisResult(
@@ -88,8 +94,9 @@ def analyze(path: Path, source: str, cfg: Config, frame_interval: float | None =
         height=meta["height"],
         has_audio=meta["has_audio"],
     )
-    result.frames = build_frames(path, meta, cfg, interval)
-    result.notes.append(f"frame sampling: every {interval:g}s")
+    if include_frames:
+        result.frames = build_frames(path, meta, cfg, interval)
+        result.notes.append(f"frame sampling: every {interval:g}s")
     result.notes.append("transcription: whisper.cpp (local)")
 
     if not meta["has_audio"]:

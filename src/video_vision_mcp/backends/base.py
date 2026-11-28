@@ -57,7 +57,13 @@ class AnalysisResult:
     gemini_summary: str | None = None
     notes: list[str] = field(default_factory=list)
 
-    def metadata_block(self) -> str:
+    def metadata_block(self, include_frames: bool = True) -> str:
+        """Render the metadata header.
+
+        include_frames=False omits the frame count and frame-sampling note, for
+        callers that don't return frames (e.g. a transcript-only result that may
+        have been served from a full, frame-bearing cache entry).
+        """
         res = f"{self.width}x{self.height}" if self.width and self.height else "unknown"
         dur = _fmt_ts(self.duration) if self.duration else "unknown"
         lines = [
@@ -67,9 +73,12 @@ class AnalysisResult:
             f"- **Duration**: {dur}",
             f"- **Resolution**: {res}",
             f"- **Speech detected**: {'yes' if self.has_audio and (self.transcript_text or self.segments) else 'no'}",
-            f"- **Frames extracted**: {len(self.frames)}",
         ]
+        if include_frames:
+            lines.append(f"- **Frames extracted**: {len(self.frames)}")
         for note in self.notes:
+            if not include_frames and note.startswith("frame sampling"):
+                continue
             lines.append(f"- _{note}_")
         return "\n".join(lines)
 

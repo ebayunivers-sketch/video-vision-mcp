@@ -174,3 +174,73 @@ def test_needs_yt_dlp():
     assert _needs_yt_dlp("https://www.youtu.be/x")
     assert _needs_yt_dlp("https://loom.com/share/abc")
     assert not _needs_yt_dlp("https://example.com/a.mp4")
+
+
+def _transcript_pipeline_env(monkeypatch, tmp_path):
+    """Pipeline wired to a fake tier-1 video with no audio; frame extraction is counted."""
+    from video_vision_mcp import pipeline
+    from video_vision_mcp.backends import tier1_local
+    from video_vision_mcp.sources.resolver import ResolvedSource
+
+    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY", "VIDEO_MCP_ENV"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(tmp_path)
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"fake video")
+    cfg = Config.load()
+    calls = []
+    monkeypatch.setattr(pipeline.resolver, "resolve", lambda c, f, u: ResolvedSource(video, "file:v.mp4"))
+    monkeypatch.setattr(pipeline.privacy, "warn_once", lambda b: None)
+    monkeypatch.setattr(
+        tier1_local.ffmpeg_tools, "probe",
+        lambda p: {"duration": 4.0, "width": 10, "height": 10, "has_audio": False},
+    )
+
+    def fake_build_frames(path, meta, c, interval):
+        calls.append(interval)
+        return [Frame(0.0, b"x")]
+
+    monkeypatch.setattr(tier1_local, "build_frames", fake_build_frames)
+    return pipeline, cfg, Cache(tmp_path / "cache"), calls
+
+
+def test_transcript_only_skips_frame_extraction(monkeypatch, tmp_path):
+    pipeline, cfg, cache, calls = _transcript_pipeline_env(monkeypatch, tmp_path)
+
+    result = pipeline.analyze(cfg, cache, file_path="v.mp4", transcript_only=True)
+    assert calls == []
+    assert result.frames == []
+    header = result.metadata_block(include_frames=False)
+    assert "Frames extracted" not in header and "frame sampling" not in header
+
+    # A transcript-only cache entry must never satisfy a request that needs frames.
+    full = pipeline.analyze(cfg, cache, file_path="v.mp4")
+    assert calls == [cfg.frame_interval_sec]
+    assert len(full.frames) == 1
+
+
+def test_transcript_only_reuses_default_full_analysis(monkeypatch, tmp_path):
+    pipeline, cfg, cache, calls = _transcript_pipeline_env(monkeypatch, tmp_path)
+
+    pipeline.analyze(cfg, cache, file_path="v.mp4")  # default interval, with frames
+    assert len(calls) == 1
+    result = pipeline.analyze(cfg, cache, file_path="v.mp4", transcript_only=True)
+    assert len(calls) == 1  # served from the full entry, no new extraction
+    header = result.metadata_block(include_frames=False)
+    assert "Frames extracted" not in header and "frame sampling" not in header
+    assert "served from cache" in header
+
+
+def test_transcript_tool_has_no_structured_content():
+    import asyncio
+
+    from mcp.types import TextContent
+
+    from video_vision_mcp import server
+
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    assert tools["get_video_transcript_only"].outputSchema is None
+    tool = server.mcp._tool_manager.get_tool("get_video_transcript_only")
+    converted = tool.fn_metadata.convert_result("## Transcript\nhello")
+    assert not isinstance(converted, tuple)  # tuple = (content, structuredContent)
+    assert [c.text for c in converted if isinstance(c, TextContent)] == ["## Transcript\nhello"]
