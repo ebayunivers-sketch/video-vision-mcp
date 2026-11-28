@@ -1,3 +1,4 @@
+import os
 """video-vision-mcp — FastMCP server exposing video analysis tools to Claude.
 
 Backend selection is automatic (see config.select_backend): Gemini > OpenAI >
