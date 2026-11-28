@@ -138,17 +138,19 @@ def list_recent_analyses() -> str:
 
 
 
+
 def main() -> None:
     """Run locally with stdio or remotely with Streamable HTTP."""
     transport = os.getenv("MCP_TRANSPORT", "stdio")
 
-if transport == "http":
-    mcp.run(
-        transport="streamable-http",
-    )
-else:
-    mcp.run()
+    if transport == "http":
+        mcp.run(transport="streamable-http")
+    else:
+        mcp.run()
 
 
 if __name__ == "__main__":
     main()
+
+
+
