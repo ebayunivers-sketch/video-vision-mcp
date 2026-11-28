@@ -34,7 +34,12 @@ when the user wants finer or coarser sampling.
 
 cfg = Config.load()
 cache = Cache(cfg.cache_dir, ttl_seconds=cfg.cache_ttl_hours * 3600)
-mcp = FastMCP("video-vision-mcp", instructions=INSTRUCTIONS)
+mcp = FastMCP(
+    "video-vision-mcp",
+    instructions=INSTRUCTIONS,
+    host="0.0.0.0",
+    port=int(os.getenv("PORT", "8000")),
+)
 
 
 @mcp.tool()
